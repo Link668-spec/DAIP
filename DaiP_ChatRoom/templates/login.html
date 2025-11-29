@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DaiP智能聊天室 - 登录</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="login-container">
+        <div class="login-card">
+            <h1>DaiP智能聊天室</h1>
+            <div class="login-form">
+                <div class="form-group">
+                    <label for="nickname">昵称</label>
+                    <input type="text" id="nickname" placeholder="请输入您的昵称" required>
+                </div>
+                <div class="form-group">
+                    <label for="server">服务器地址</label>
+                    <select id="server" required>
+                        {% for server in servers %}
+                        <option value="{{ server['url'] }}">{{ server['name'] }}</option>
+                        {% end %}
+                    </select>
+                </div>
+                <button id="login-btn">登录</button>
+                <div id="error-message" class="error-message"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('login-btn').addEventListener('click', function() {
+            const nickname = document.getElementById('nickname').value.trim();
+            const serverUrl = document.getElementById('server').value;
+            const errorMessage = document.getElementById('error-message');
+
+            // 验证昵称
+            if (!nickname) {
+                errorMessage.textContent = '请输入昵称';
+                return;
+            }
+
+            // 清除错误消息
+            errorMessage.textContent = '';
+
+            // 创建WebSocket连接进行登录验证
+            const ws = new WebSocket(serverUrl);
+
+            ws.onopen = function() {
+                // 发送登录信息
+                ws.send(JSON.stringify({
+                    type: 'login',
+                    nickname: nickname
+                }));
+            };
+
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                
+                if (data.type === 'login_success') {
+                    // 登录成功，跳转到聊天页面
+                    window.location.href = `/chat?nickname=${encodeURIComponent(nickname)}`;
+                } else if (data.type === 'login_failed') {
+                    // 登录失败，显示错误消息
+                    errorMessage.textContent = data.message;
+                    ws.close();
+                }
+            };
+
+            ws.onerror = function() {
+                errorMessage.textContent = '服务器连接失败，请检查服务器地址';
+            };
+        });
+    </script>
+</body>
+</html>

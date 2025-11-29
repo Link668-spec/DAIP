@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DaiP智能聊天室 - 聊天</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <h1>DaiP智能聊天室</h1>
+            <div class="user-info">
+                <span>当前用户: {{ nickname }}</span>
+                <button id="logout-btn">退出</button>
+            </div>
+        </div>
+        
+        <div class="chat-main">
+            <div class="chat-sidebar">
+                <div class="sidebar-header">
+                    <h3>在线用户 ( <span id="user-count">0</span> )</h3>
+                </div>
+                <div class="user-list" id="user-list">
+                    <!-- 在线用户列表将通过JavaScript动态添加 -->
+                </div>
+            </div>
+            
+            <div class="chat-messages" id="chat-messages">
+                <!-- 聊天消息将通过JavaScript动态添加 -->
+            </div>
+        </div>
+        
+        <div class="chat-footer">
+            <div class="emoji-panel">
+                <!-- 常用表情 -->
+                <span class="emoji" data-emoji=":smile:">😊</span>
+                <span class="emoji" data-emoji=":heart:">❤️</span>
+                <span class="emoji" data-emoji=":thumbs_up:">👍</span>
+                <span class="emoji" data-emoji=":thumbs_down:">👎</span>
+                <span class="emoji" data-emoji=":laughing:">😂</span>
+                <span class="emoji" data-emoji=":thinking:">🤔</span>
+                <span class="emoji" data-emoji=":clap:">👏</span>
+                <span class="emoji" data-emoji=":fire:">🔥</span>
+                <span class="emoji" data-emoji=":star:">⭐</span>
+                <span class="emoji" data-emoji=":rocket:">🚀</span>
+                <span class="emoji" data-emoji=":ok_hand:">👌</span>
+                <span class="emoji" data-emoji=":pray:">🙏</span>
+                <span class="emoji" data-emoji=":love_you_gesture:">🤟</span>
+                <span class="emoji" data-emoji=":cool:">😎</span>
+                <span class="emoji" data-emoji=":wink:">😉</span>
+                <span class="emoji" data-emoji=":cry:">😢</span>
+                <span class="emoji" data-emoji=":angry:">😠</span>
+                <span class="emoji" data-emoji=":surprised:">😮</span>
+                <span class="emoji" data-emoji=":kiss:">😘</span>
+                <span class="emoji" data-emoji=":party:">🎉</span>
+            </div>
+            <div class="message-input-container">
+                <input type="text" id="message-input" placeholder="输入消息..." autocomplete="off">
+                <button id="send-btn">发送</button>
+            </div>
+            <div class="quick-commands">
+                <span>快速指令：</span>
+                <button class="quick-command" data-command="@川小农你好">@川小农</button>
+                <button class="quick-command" data-command="@电影">@电影</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 获取URL参数
+        const urlParams = new URLSearchParams(window.location.search);
+        const nickname = urlParams.get('nickname');
+        
+        if (!nickname) {
+            window.location.href = '/';
+        }
+
+        // 连接WebSocket
+        let ws;
+        let reconnectAttempts = 0;
+        const maxReconnectAttempts = 5;
+        const reconnectDelay = 3000;
+
+        function connectWebSocket() {
+            // 从登录页面选择的服务器地址或使用默认地址
+            const serverUrl = localStorage.getItem('selectedServer') || 'ws://127.0.0.1:8888/ws';
+            ws = new WebSocket(serverUrl);
+
+            ws.onopen = function() {
+                reconnectAttempts = 0;
+                // 发送登录信息
+                ws.send(JSON.stringify({
+                    type: 'login',
+                    nickname: nickname
+                }));
+                
+                // 显示系统消息
+                addSystemMessage('已连接到聊天室');
+            };
+
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                
+                switch (data.type) {
+                    case 'user_join':
+                    case 'user_leave':
+                        addSystemMessage(data.message);
+                        break;
+                    case 'text':
+                        addMessage(data.sender, data.message, data.timestamp);
+                        break;
+                    case 'system':
+                        addSystemMessage(data.message, data.sender);
+                        break;
+                    case 'user_list':
+                        updateUserList(data.users);
+                        break;
+                }
+            };
+
+            ws.onclose = function() {
+                addSystemMessage('连接已断开，正在尝试重新连接...');
+                
+                // 尝试重新连接
+                if (reconnectAttempts < maxReconnectAttempts) {
+                    reconnectAttempts++;
+                    setTimeout(connectWebSocket, reconnectDelay);
+                } else {
+                    addSystemMessage('无法重新连接，请刷新页面');
+                }
+            };
+
+            ws.onerror = function(error) {
+                console.error('WebSocket错误:', error);
+            };
+        }
+
+        // 添加消息到聊天区域
+        function addMessage(sender, message, timestamp) {
+            const messagesContainer = document.getElementById('chat-messages');
+            const messageElement = document.createElement('div');
+            messageElement.className = 'message user-message';
+            
+            messageElement.innerHTML = `
+                <div class="message-header">
+                    <span class="message-sender">${sender}</span>
+                    <span class="message-time">${timestamp}</span>
+                </div>
+                <div class="message-content">${escapeHtml(message)}</div>
+            `;
+            
+            messagesContainer.appendChild(messageElement);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // 添加系统消息
+        function addSystemMessage(message, sender = '系统') {
+            const messagesContainer = document.getElementById('chat-messages');
+            const messageElement = document.createElement('div');
+            messageElement.className = 'message system-message';
+            
+            messageElement.innerHTML = `
+                <div class="message-content">
+                    ${sender !== '系统' ? `<span class="sender-label">${sender}:</span> ` : ''}
+                    ${escapeHtml(message)}
+                </div>
+            `;
+            
+            messagesContainer.appendChild(messageElement);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        // 更新用户列表
+        function updateUserList(users) {
+            const userListElement = document.getElementById('user-list');
+            userListElement.innerHTML = '';
+            
+            document.getElementById('user-count').textContent = users.length;
+            
+            users.forEach(user => {
+                const userElement = document.createElement('div');
+                userElement.className = 'user-item';
+                userElement.innerHTML = `
+                    <span class="user-status"></span>
+                    <span class="user-name">${escapeHtml(user)}</span>
+                    ${user === nickname ? '<span class="current-user">(我)</span>' : ''}
+                `;
+                userListElement.appendChild(userElement);
+            });
+        }
+
+        // HTML转义，但保留iframe标签和emoji表情
+        function escapeHtml(text) {
+            if (!text) return '';
+            
+            // 检查是否包含iframe标签
+            const iframeRegex = /<iframe[^>]*>.*?<\/iframe>/gi;
+            const iframes = text.match(iframeRegex) || [];
+            
+            // 将iframe标签替换为占位符
+            let tempText = text;
+            const placeholders = [];
+            
+            for (let i = 0; i < iframes.length; i++) {
+                const placeholder = `__IFRAME_PLACEHOLDER_${i}__`;
+                placeholders.push({ placeholder, iframe: iframes[i] });
+                tempText = tempText.replace(iframes[i], placeholder);
+            }
+            
+            // 对普通文本部分进行HTML转义
+            let escapedText = tempText
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+            
+            // 将占位符替换回原始的iframe标签
+            for (let i = 0; i < placeholders.length; i++) {
+                escapedText = escapedText.replace(
+                    new RegExp(placeholders[i].placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'),
+                    placeholders[i].iframe
+                );
+            }
+            
+            return escapedText;
+        }
+
+        // 发送消息
+        function sendMessage() {
+            const messageInput = document.getElementById('message-input');
+            const message = messageInput.value.trim();
+            
+            if (message && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: 'chat',
+                    content: message
+                }));
+                messageInput.value = '';
+            }
+        }
+
+        // 退出登录
+        function logout() {
+            if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: 'logout'
+                }));
+                ws.close();
+            }
+            window.location.href = '/';
+        }
+
+        // 事件监听
+        document.addEventListener('DOMContentLoaded', function() {
+            connectWebSocket();
+              
+              // 实现emoji面板的拖拽滚动功能 - 移至独立函数以确保正确初始化
+              function initEmojiPanelDrag() {
+                  const emojiPanel = document.querySelector('.emoji-panel');
+                  if (emojiPanel) {
+                      let isDragging = false;
+                      let startX;
+                      let scrollLeft;
+                       
+                      // 鼠标按下事件
+                      emojiPanel.addEventListener('mousedown', (e) => {
+                          isDragging = true;
+                          startX = e.pageX - emojiPanel.offsetLeft;
+                          scrollLeft = emojiPanel.scrollLeft;
+                      });
+                       
+                      // 鼠标离开事件
+                      emojiPanel.addEventListener('mouseleave', () => {
+                          isDragging = false;
+                      });
+                       
+                      // 鼠标释放事件
+                      emojiPanel.addEventListener('mouseup', () => {
+                          isDragging = false;
+                      });
+                       
+                      // 鼠标移动事件
+                      emojiPanel.addEventListener('mousemove', (e) => {
+                          if (!isDragging) return;
+                          e.preventDefault();
+                          const x = e.pageX - emojiPanel.offsetLeft;
+                          const walk = (x - startX) * 2; // 滚动速度因子
+                          emojiPanel.scrollLeft = scrollLeft - walk;
+                      });
+                  }
+              }
+              
+              // 初始化emoji面板拖拽功能
+              initEmojiPanelDrag();
+            
+            // 发送按钮点击事件
+            document.getElementById('send-btn').addEventListener('click', sendMessage);
+            
+            // 回车键发送
+            document.getElementById('message-input').addEventListener('keypress', function(event) {
+                if (event.key === 'Enter') {
+                    sendMessage();
+                }
+            });
+            
+            // 退出按钮点击事件
+            document.getElementById('logout-btn').addEventListener('click', logout);
+            
+            // emoji点击事件
+            document.querySelectorAll('.emoji').forEach(emoji => {
+                emoji.addEventListener('click', function() {
+                    const messageInput = document.getElementById('message-input');
+                    messageInput.value += this.textContent;
+                    messageInput.focus();
+                });
+            });
+            
+            // 快速指令点击事件
+            document.querySelectorAll('.quick-command').forEach(cmd => {
+                cmd.addEventListener('click', function() {
+                    const messageInput = document.getElementById('message-input');
+                    messageInput.value = this.getAttribute('data-command');
+                    messageInput.focus();
+                });
+            });
+        });
+
+        // 页面关闭时发送退出消息
+        window.addEventListener('beforeunload', function() {
+            if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: 'logout'
+                }));
+            }
+        });
+    </script>
+</body>
+</html>
